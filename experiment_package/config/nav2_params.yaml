@@ -1,0 +1,278 @@
+# Параметры стека Nav2 для эксперимента HW5 (тема 2).
+# Корневой ключ пространства имён (/scout) добавляется в launch через
+# RewrittenYaml(root_key=namespace), токен <robot_namespace> заменяется на /scout.
+#
+# Управляемый фактор: FollowPath.max_vel_x и FollowPath.max_vel_theta
+# (планировщик DWB). Оба параметра меняются в рантайме из узла эксперимента
+# через сервис /scout/controller_server/set_parameters.
+
+map_server:
+  ros__parameters:
+    use_sim_time: true
+    yaml_filename: "$(find-pkg-share experiment_package)/maps/arena.yaml"
+    topic_name: map
+    frame_id: map
+
+# Локализация по истинной позе Gazebo. AMCL в длинном коридоре теряет
+# гипотезу и «съезжает» вдоль X на метры (замер: x = 11.18 при истинной
+# 2.73 м). Одометрия дифф-привода тоже не годится: она интегрирует заданные
+# скорости колёс и накапливает ошибку, как только робот упирается в стену
+# (замер: ошибка map->base 7.6 м, после чего costmap забивалась отметками
+# скана в неверных местах и планировщик выдавал «no valid path found»).
+# Предмет работы — влияние скорости на время навигации, поэтому в симуляции
+# поза берётся точно из Gazebo (world совпадает с map).
+gt_localizer:
+  ros__parameters:
+    use_sim_time: true
+    map_frame: map
+    odom_frame: odom
+    base_frame: base_footprint
+    pose_topic: gt_pose
+    rate: 50.0
+
+bt_navigator:
+  ros__parameters:
+    use_sim_time: true
+    global_frame: map
+    robot_base_frame: base_footprint
+    odom_topic: <robot_namespace>/odom
+    transform_tolerance: 0.2
+    bt_loop_duration: 10
+    default_server_timeout: 20
+    wait_for_service_timeout: 1000
+    action_server_result_timeout: 900.0
+    navigators: ["navigate_to_pose"]
+    navigate_to_pose:
+      plugin: nav2_bt_navigator::NavigateToPoseNavigator
+
+planner_server:
+  ros__parameters:
+    use_sim_time: true
+    expected_planner_frequency: 5.0
+    planner_plugins: ["GridBased"]
+    GridBased:
+      plugin: nav2_smac_planner::SmacPlanner2D
+      tolerance: 0.5
+      allow_unknown: true
+      downsample_costmap: false
+      motion_model_for_search: "VON"
+      max_iterations: 1000000
+      max_on_approach_iterations: 1000
+      cost_travel_multiplier: 2.0
+      lethal_cost_threshold: 253
+
+controller_server:
+  ros__parameters:
+    use_sim_time: true
+    enable_stamped_cmd_vel: true      # TwistStamped -> diff_drive_controller/cmd_vel
+    controller_frequency: 20.0
+    min_x_velocity_threshold: 0.001
+    min_y_velocity_threshold: 0.5
+    min_theta_velocity_threshold: 0.001
+    failure_tolerance: 0.3
+    odom_topic: <robot_namespace>/odom
+    progress_checker_plugins: ["progress_checker"]
+    goal_checker_plugins: ["goal_checker"]
+    controller_plugins: ["FollowPath"]
+
+    progress_checker:
+      plugin: nav2_controller::SimpleProgressChecker
+      required_movement_radius: 0.25
+      movement_time_allowance: 30.0
+    goal_checker:
+      plugin: nav2_controller::SimpleGoalChecker
+      xy_goal_tolerance: 0.25
+      yaw_goal_tolerance: 0.30
+      stateful: true
+
+    FollowPath:
+      plugin: dwb_core::DWBLocalPlanner
+      debug_trajectory_details: false
+      # Движение назад запрещено. При min_vel_x < 0 DWB после срыва
+      # на повороте выбирает «ехать назад» как самый дешёвый вариант и
+      # проходит весь коридор со скоростью |min_vel_x|: на 1.0 м/с опыт
+      # длился 41 с против 17.5 с на 0.65 м/с при той же расстановке.
+      min_vel_x: 0.0
+      min_vel_y: 0.0
+      max_vel_x: 1.0            # <-- фактор X1 (меняется в рантайме)
+      max_vel_y: 0.0            # дифференциальный привод: боковой скорости нет
+      max_vel_theta: 2.0        # <-- фактор X2 (меняется в рантайме)
+      min_speed_xy: 0.0
+      max_speed_xy: 1.0         # должно быть >= max_vel_x
+      min_speed_theta: 0.0
+      acc_lim_x: 2.5
+      acc_lim_y: 0.0
+      acc_lim_theta: 3.2
+      decel_lim_x: -2.5
+      decel_lim_y: 0.0
+      decel_lim_theta: -3.2
+      vx_samples: 20
+      vy_samples: 1
+      vtheta_samples: 20
+      sim_time: 1.7
+      linear_granularity: 0.05
+      angular_granularity: 0.025
+      transform_tolerance: 0.2
+      xy_goal_tolerance: 0.25
+      trans_stopped_velocity: 0.25
+      short_circuit_trajectory_evaluation: true
+      stateful: true
+      # ObstacleFootprint — единственный критик, который проверяет попадание
+      # всего контура робота в препятствие и отбрасывает такую траекторию.
+      # Без него остаётся только BaseObstacle с ничтожным весом 0.02, и DWB
+      # спокойно едет в препятствие: на 1.0 м/с робот упирался в препятствие
+      # (поза 2.78, 2.31 при полной команде 1.0 м/с) и висел до таймаута.
+      critics: ["RotateToGoal", "Oscillation", "ObstacleFootprint", "GoalAlign",
+                "PathAlign", "PathDist", "GoalDist"]
+      ObstacleFootprint.scale: 1.0
+      ObstacleFootprint.sum_scores: false
+      PathAlign.scale: 32.0
+      GoalAlign.scale: 24.0
+      PathAlign.forward_point_distance: 0.1
+      GoalAlign.forward_point_distance: 0.1
+      PathDist.scale: 32.0
+      GoalDist.scale: 24.0
+      RotateToGoal.scale: 32.0
+      RotateToGoal.slowing_factor: 5.0
+      RotateToGoal.lookahead_time: -1.0
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      use_sim_time: true
+      update_frequency: 5.0
+      publish_frequency: 2.0
+      global_frame: odom
+      robot_base_frame: base_footprint
+      rolling_window: true
+      width: 6
+      height: 6
+      footprint: "[[0.4625, 0.19], [0.4625, -0.19], [-0.4625, -0.19], [-0.4625, 0.19]]"
+      resolution: 0.05
+      plugins: ["obstacle_layer", "inflation_layer"]
+      obstacle_layer:
+        plugin: nav2_costmap_2d::ObstacleLayer
+        enabled: true
+        observation_sources: scan
+        footprint_clearing_enabled: true
+        combination_method: 1
+        scan:
+          topic: <robot_namespace>/scan
+          obstacle_max_range: 4.0
+          obstacle_min_range: 0.0
+          raytrace_max_range: 5.0
+          raytrace_min_range: 0.0
+          max_obstacle_height: 2.0
+          min_obstacle_height: 0.0
+          clearing: true
+          marking: true
+          data_type: LaserScan
+          inf_is_valid: false
+      inflation_layer:
+        plugin: nav2_costmap_2d::InflationLayer
+        enabled: true
+        inflation_radius: 0.50
+        cost_scaling_factor: 1.5
+        inflate_unknown: false
+        inflate_around_unknown: true
+      always_send_full_costmap: true
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      use_sim_time: true
+      footprint_padding: 0.01
+      update_frequency: 2.0
+      publish_frequency: 1.0
+      global_frame: map
+      robot_base_frame: base_footprint
+      footprint: "[[0.4625, 0.19], [0.4625, -0.19], [-0.4625, -0.19], [-0.4625, 0.19]]"
+      resolution: 0.05
+      track_unknown_space: true
+      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      static_layer:
+        plugin: nav2_costmap_2d::StaticLayer
+        enabled: true
+        map_subscribe_transient_local: true
+        subscribe_to_updates: true
+        transform_tolerance: 0.2
+      obstacle_layer:
+        plugin: nav2_costmap_2d::ObstacleLayer
+        enabled: true
+        observation_sources: scan
+        footprint_clearing_enabled: true
+        combination_method: 1
+        scan:
+          topic: <robot_namespace>/scan
+          obstacle_max_range: 4.0
+          obstacle_min_range: 0.0
+          raytrace_max_range: 5.0
+          raytrace_min_range: 0.0
+          max_obstacle_height: 2.0
+          min_obstacle_height: 0.0
+          clearing: true
+          marking: true
+          data_type: LaserScan
+          inf_is_valid: false
+      inflation_layer:
+        plugin: nav2_costmap_2d::InflationLayer
+        enabled: true
+        inflation_radius: 0.50
+        cost_scaling_factor: 1.5
+        inflate_unknown: false
+        inflate_around_unknown: true
+      always_send_full_costmap: true
+
+behavior_server:
+  ros__parameters:
+    use_sim_time: true
+    enable_stamped_cmd_vel: true
+    local_costmap_topic: local_costmap/costmap_raw
+    global_costmap_topic: global_costmap/costmap_raw
+    local_footprint_topic: local_costmap/published_footprint
+    global_footprint_topic: global_costmap/published_footprint
+    cycle_frequency: 10.0
+    behavior_plugins: ["spin", "backup", "wait"]
+    spin:
+      plugin: nav2_behaviors::Spin
+    backup:
+      plugin: nav2_behaviors::BackUp
+    wait:
+      plugin: nav2_behaviors::Wait
+    local_frame: odom
+    global_frame: map
+    robot_base_frame: base_footprint
+    transform_tolerance: 0.2
+    simulate_ahead_time: 2.0
+    max_rotational_vel: 2.0      # синхронизируется с max_vel_theta
+    min_rotational_vel: 0.3
+    rotational_acc_lim: 3.2
+
+smoother_server:
+  ros__parameters:
+    use_sim_time: true
+    smoother_plugins: ["simple_smoother"]
+    simple_smoother:
+      plugin: nav2_smoother::SimpleSmoother
+      tolerance: 0.1
+      max_its: 1000
+      do_refinement: true
+
+lifecycle_manager_localization:
+  ros__parameters:
+    use_sim_time: true
+    autostart: true
+    node_names: ['map_server']
+    bond_timeout: 5.0
+    attempt_respawn_reconnection: true
+    bond_respawn_max_duration: 10.0
+
+lifecycle_manager_navigation:
+  ros__parameters:
+    use_sim_time: true
+    autostart: true
+    node_names: ['bt_navigator', 'planner_server', 'controller_server',
+                 'behavior_server', 'smoother_server']
+    bond_timeout: 5.0
+    attempt_respawn_reconnection: true
+    bond_respawn_max_duration: 10.0
