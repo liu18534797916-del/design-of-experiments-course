@@ -856,13 +856,13 @@ header(s, 'Репозиторий и распределение работ', num
 
 textbox(s, 'Ссылка на репозиторий', Inches(0.55), Inches(1.5), Inches(6.0),
         Inches(0.4), size=16, bold=True, color=BLUE)
-textbox(s, 'github.com/alneremin/design-of-experiments-course\n'
-           'ветка: hw5_liu_shuaishuai',
-        Inches(0.55), Inches(2.0), Inches(6.0), Inches(0.9), size=14)
+textbox(s, 'github.com/liu18534797916-del/design-of-experiments-course\n'
+           'ветка: hw5_liu_shuaishuai  (fork)',
+        Inches(0.55), Inches(2.0), Inches(6.2), Inches(0.9), size=12.5)
 textbox(s, 'Содержимое ветки:\n'
            'experiment_package/ — ROS 2 пакет\n'
            'results/ — сводные CSV серии\n'
-           'HW5.M2.2026.2.docx / .ipynb / .pptx\n'
+           'deliverables/ — HW5.M2.2026.2.docx / .ipynb / .pptx\n'
            'docs/ — скрипты сборки, рисунки, видео',
         Inches(0.55), Inches(3.1), Inches(6.0), Inches(2.0), size=12.5,
         color=RGBColor(0x20, 0x20, 0x20))
