@@ -28,7 +28,9 @@
 * `numpy`.
 
 Пакеты робота не входят в этот репозиторий: они сдавались отдельно по
-курсу Navigation2. Перед сборкой их нужно собрать и добавить в `AMENT_PREFIX_PATH`.
+курсу Navigation2 (работы HW2/HW3). Перед сборкой их нужно собрать и
+добавить в `AMENT_PREFIX_PATH`. Без них `experiment.launch.py` не найдёт
+описание робота и модель мира.
 
 ## Сборка
 
@@ -63,6 +65,17 @@ ros2 run experiment_package run_experiment --reps 10 \
 уже записанные пары (комбинация, повторность) пропускаются, поэтому
 прерванную серию можно дозапустить, не теряя данные.
 
+Один опыт вне плана (например, для видеозаписи) запускается так:
+
+```bash
+ros2 run experiment_package run_experiment --only-combo 12 --reps 1 \
+    --out /tmp/demo.csv
+```
+
+`--only-combo` принимает номер комбинации 0…24 в порядке
+`design.trials()`; 12 — это центральная комбинация X₁ = 0,65 м/с,
+X₂ = 1,25 рад/с.
+
 ## Структура пакета
 
 ```
@@ -86,7 +99,7 @@ experiment_package/
 
 ## Формат результата
 
-`output.csv` — по строке на опыт, 19 полей:
+`experiment.csv` — по строке на опыт, 19 полей:
 
 ```
 combo_id, level_x, level_theta, max_vel_x, max_vel_theta, x1_coded, x2_coded,
